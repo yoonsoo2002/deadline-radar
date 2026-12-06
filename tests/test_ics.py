@@ -37,3 +37,19 @@ def test_uid_is_stable_for_same_task():
 def test_lines_use_crlf_only():
     ics = build_ics([], NOW)
     assert "\n" not in ics.replace("\r\n", "")
+
+
+# --- 리뷰 반영 (docs/review.md C10) ---
+def test_long_lines_are_folded_at_75_octets_without_breaking_utf8():
+    task = Task(title="가" * 40, due=datetime(2026, 12, 9, 23, 59, tzinfo=KST), evidence="나" * 100)
+    ics = build_ics([task], NOW)
+    for line in ics.split("\r\n"):
+        assert len(line.encode("utf-8")) <= 75
+        line.encode("utf-8").decode("utf-8")  # 글자가 잘리지 않았는지
+    unfolded = ics.replace("\r\n ", "")
+    assert "SUMMARY:" + "가" * 40 in unfolded
+
+
+def test_bare_carriage_return_is_escaped():
+    task = Task(title="a\rb", due=datetime(2026, 12, 9, 23, 59, tzinfo=KST), evidence="x")
+    assert "SUMMARY:a\\nb" in build_ics([task], NOW)

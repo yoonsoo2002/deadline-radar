@@ -14,6 +14,7 @@ from datetime import datetime
 from app.dates import KST, find_dates
 
 MAX_TITLE = 120
+_LINK_OR_MARKUP = re.compile(r"https?://|www\.|<\s*[a-zA-Z/!]", re.I)
 
 
 @dataclass(frozen=True)
@@ -54,21 +55,34 @@ def validate_item(raw: object, source_text: str, now: datetime) -> tuple[Task | 
     title = raw.get("title")
     if not isinstance(title, str) or not title.strip() or len(title.strip()) > MAX_TITLE:
         return None, "bad_title"
+    if _LINK_OR_MARKUP.search(title):  # 공지에 심은 지시로 피싱 링크를 제목·캘린더에 넣는 것을 막는다
+        return None, "bad_title"
 
     evidence = raw.get("evidence")
     if not isinstance(evidence, str) or not evidence.strip():
         return None, "no_evidence"
-    if _squash(evidence) not in _squash(source_text):
+    src, ev = _squash(source_text), _squash(evidence)
+    positions = [i for i in range(len(src)) if src.startswith(ev, i)]
+    if not positions:
         return None, "no_evidence"
 
     llm_due = _parse_llm_due(raw.get("due"))
     if llm_due is None:
         return None, "bad_due"
 
-    for match in find_dates(_squash(evidence), now):
-        if match.due.date() == llm_due.date():
-            warning = "weekday_mismatch" if match.weekday_mismatch else None
-            return Task(title=_squash(title), due=match.due, evidence=_squash(evidence), warning=warning), None
+    # 근거 문장 위치에서 '시작하는' 원문 날짜만 인정한다. 시각은 근거 밖으로 이어져도 원문에서 읽는다.
+    src_dates = find_dates(src, now)
+    for pos in positions:
+        for match in src_dates:
+            if not (pos <= match.start < pos + len(ev)):
+                continue
+            same_day = match.due.date() == llm_due.date()
+            same_month_day = (match.due.month, match.due.day) == (llm_due.month, llm_due.day)
+            if same_day or (not match.explicit_year and same_month_day):
+                warning = "weekday_mismatch" if match.weekday_mismatch else None
+                return Task(title=_squash(title), due=match.due, evidence=ev, warning=warning), None
+    if find_dates(ev, now) and not any(pos <= m.start < pos + len(ev) for pos in positions for m in src_dates):
+        return None, "no_evidence"  # 근거가 다른 날짜의 일부 글자일 뿐이다 (예: "12/12" 속 "2/1")
     return None, "date_mismatch"
 
 

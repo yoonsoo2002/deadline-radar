@@ -13,18 +13,24 @@ WEEKDAYS = "월화수목금토일"
 END_OF_DAY = time(23, 59)
 ROLLOVER_DAYS = 30  # 연도 없는 날짜가 이보다 더 지났으면 다음 해로 본다 (D3)
 
+_NOT_A_COUNT = r"(?!\s*(?:점|개|명|%|분량|쪽|페이지|문제|장|배))"  # "3/10점", "1/2 분량"은 날짜가 아니다
 _DATE = re.compile(
-    r"(?P<iso>(?P<iy>20\d{2})[-./](?P<im>\d{1,2})[-./](?P<id>\d{1,2}))"
+    # 2026-12-09, 2026.12.15, 2026. 12. 9. (공문식)
+    r"(?P<iso>(?<![A-Za-z0-9])(?P<iy>20\d{2})\s*[-./]\s*(?P<im>\d{1,2})\s*[-./]\s*(?P<id>\d{1,2})(?!\d)\.?)"
     r"|(?P<ko>(?:(?P<ky>20\d{2})년\s*)?(?P<km>\d{1,2})월\s*(?P<kd>\d{1,2})일)"
-    r"|(?P<sl>(?<![\d/.\-])(?P<sm>\d{1,2})/(?P<sd>\d{1,2})(?![\d/]))"
-    r"|(?P<rel>오늘|내일|모레|(?P<wk>이번\s*주|다음\s*주|담주)\s*(?P<rwd>[월화수목금토일])요일)"
+    r"|(?P<sl>(?<![A-Za-z0-9/.\-])(?P<sm>\d{1,2})/(?P<sd>\d{1,2})(?![\d/])" + _NOT_A_COUNT + r")"
+    # 12. 9. / 12.9(수): 끝에 점이 있거나 요일이 붙어야 한다 ("평점 4.5"는 제외)
+    r"|(?P<dot>(?<![A-Za-z0-9.])(?P<dm>\d{1,2})\.\s*(?P<dd>\d{1,2})(?:\.(?!\d)|(?=\s*\([월화수목금토일])))"
+    r"|(?P<rel>(?:오늘|내일|모레)(?!날|로)"
+    r"|(?P<wk>이번\s*주|다다음\s*주|다음\s*주|담주)\s*(?P<rwd>[월화수목금토일])요일)"
 )
+EXPLICIT_YEAR_RANGE = (-1, 2)  # 연도가 적힌 날짜는 작년~2년 뒤만 마감으로 본다 ("Python 2024.1.5" 제외)
 _WEEKDAY_TAG = re.compile(r"\s*\((?P<wd>[월화수목금토일])(?:요일)?\)")
 _TIME = re.compile(
     r"\s*,?\s*(?:"
     r"(?P<named>자정|정오)"
     r"|(?:(?P<ampm>오전|오후|아침|새벽|저녁|밤)\s*)?(?P<h>\d{1,2})"
-    r"(?::(?P<mi>\d{2})(?::\d{2})?|시(?:\s*(?P<half>반)|\s*(?P<mi2>\d{1,2})분)?)"
+    r"(?::(?P<mi>\d{2})(?::\d{2})?|시(?!간)(?:\s*(?P<half>반)|\s*(?P<mi2>\d{1,2})분)?)"
     r")"
 )
 
@@ -34,6 +40,9 @@ class DateMatch:
     due: datetime
     text: str
     weekday_mismatch: bool = False
+    start: int = 0
+    end: int = 0
+    explicit_year: bool = True  # 연도가 적혀 있거나 상대 표현이면 True, "12/9"처럼 월/일만이면 False
 
 
 def _resolve_time(m: re.Match | None) -> time | None:
@@ -46,6 +55,8 @@ def _resolve_time(m: re.Match | None) -> time | None:
     h = int(m.group("h"))
     minute = int(m.group("mi") or m.group("mi2") or (30 if m.group("half") else 0))
     ampm = m.group("ampm")
+    if ampm in ("저녁", "밤") and h == 12:
+        return END_OF_DAY
     if ampm in ("오후", "저녁", "밤") and h < 12:
         h += 12
     elif ampm in ("오전", "아침", "새벽") and h == 12:
@@ -64,23 +75,41 @@ def _make_date(y: int, m: int, d: int) -> date | None:
         return None
 
 
+def _infer_year(month: int, day: int, today: date) -> date | None:
+    """연도가 없는 월/일: 30일 전부터 1년 안에 드는 해를 고른다 (D3).
+
+    12월에 "1/5"는 내년, 1월 초에 "12/28"은 작년이다. 2/29처럼 그 범위에 없으면 가장 가까운 다음 해.
+    """
+    lo = today - timedelta(days=ROLLOVER_DAYS)
+    for y in (today.year - 1, today.year, today.year + 1):
+        c = _make_date(y, month, day)
+        if c is not None and lo <= c < lo + timedelta(days=366):
+            return c
+    for y in range(today.year, today.year + 5):
+        c = _make_date(y, month, day)
+        if c is not None and c >= lo:
+            return c
+    return None
+
+
+def _explicit(y: int, month: int, day: int, today: date) -> date | None:
+    lo, hi = EXPLICIT_YEAR_RANGE
+    if not (today.year + lo <= y <= today.year + hi):
+        return None
+    return _make_date(y, month, day)
+
+
 def _base_date(m: re.Match, now: datetime) -> date | None:
     today = now.astimezone(KST).date()
     if m.group("iso"):
-        return _make_date(int(m.group("iy")), int(m.group("im")), int(m.group("id")))
-    if m.group("ko") or m.group("sl"):
-        if m.group("ko"):
-            y, mo, d = m.group("ky"), int(m.group("km")), int(m.group("kd"))
-        else:
-            y, mo, d = None, int(m.group("sm")), int(m.group("sd"))
-        if y:
-            return _make_date(int(y), mo, d)
-        candidate = _make_date(today.year, mo, d)
-        if candidate is None:
-            return None
-        if candidate < today - timedelta(days=ROLLOVER_DAYS):
-            candidate = _make_date(today.year + 1, mo, d)
-        return candidate
+        return _explicit(int(m.group("iy")), int(m.group("im")), int(m.group("id")), today)
+    if m.group("ko"):
+        mo, d = int(m.group("km")), int(m.group("kd"))
+        return _explicit(int(m.group("ky")), mo, d, today) if m.group("ky") else _infer_year(mo, d, today)
+    if m.group("sl"):
+        return _infer_year(int(m.group("sm")), int(m.group("sd")), today)
+    if m.group("dot"):
+        return _infer_year(int(m.group("dm")), int(m.group("dd")), today)
     rel = m.group("rel")
     if rel == "오늘":
         return today
@@ -89,8 +118,8 @@ def _base_date(m: re.Match, now: datetime) -> date | None:
     if rel == "모레":
         return today + timedelta(days=2)
     monday = today - timedelta(days=today.weekday())
-    if not m.group("wk").startswith("이번"):
-        monday += timedelta(days=7)
+    week = re.sub(r"\s", "", m.group("wk"))
+    monday += timedelta(days={"이번주": 0, "다음주": 7, "담주": 7, "다다음주": 14}[week])
     return monday + timedelta(days=WEEKDAYS.index(m.group("rwd")))
 
 
@@ -112,7 +141,17 @@ def find_dates(text: str, now: datetime) -> list[DateMatch]:
         if tm is not None and at is not None:
             end = tm.end()
         due = datetime.combine(day, at or END_OF_DAY, tzinfo=KST)
-        found.append(DateMatch(due=due, text=text[m.start():end].strip(), weekday_mismatch=mismatch))
+        explicit = bool(m.group("iso") or m.group("ky") or m.group("rel"))
+        found.append(
+            DateMatch(
+                due=due,
+                text=text[m.start():end].strip(),
+                weekday_mismatch=mismatch,
+                start=m.start(),
+                end=end,
+                explicit_year=explicit,
+            )
+        )
     return found
 
 

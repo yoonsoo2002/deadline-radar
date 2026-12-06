@@ -16,7 +16,7 @@ from pathlib import Path
 
 from app.validate import Task, task_key
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: users.session_version (로그아웃하면 예전 쿠키 무효)
 PBKDF2_ROUNDS = 120_000
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_가-힣]{3,20}$")
 
@@ -64,9 +64,17 @@ class Storage:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as db:
             db.executescript(_SCHEMA)
-            db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+            self._migrate(db)
+            db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
             for name in STAT_NAMES:
                 db.execute("INSERT OR IGNORE INTO stats(name, value) VALUES (?, 0)", (name,))
+
+    @staticmethod
+    def _migrate(db: sqlite3.Connection) -> None:
+        """기존 DB(볼륨에 남아 있는 데이터)를 지우지 않고 새 구조로 올린다."""
+        cols = {row[1] for row in db.execute("PRAGMA table_info(users)")}
+        if "session_version" not in cols:
+            db.execute("ALTER TABLE users ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0")
 
     @contextmanager
     def _conn(self):
@@ -117,6 +125,7 @@ class Storage:
         with self._conn() as db:
             row = db.execute("SELECT id, salt, pw_hash FROM users WHERE username=?", ((username or "").strip(),)).fetchone()
         if row is None:
+            _hash(password or "", b"timing-equalizer")  # 없는 아이디도 같은 시간이 걸리게 해서 아이디 존재 여부를 숨긴다
             return None
         user_id, salt, pw_hash = row
         return user_id if hmac.compare_digest(_hash(password or "", salt), pw_hash) else None
@@ -125,6 +134,15 @@ class Storage:
         with self._conn() as db:
             row = db.execute("SELECT username FROM users WHERE id=?", (user_id,)).fetchone()
         return row[0] if row else None
+
+    def session_version(self, user_id: int) -> int | None:
+        with self._conn() as db:
+            row = db.execute("SELECT session_version FROM users WHERE id=?", (user_id,)).fetchone()
+        return row[0] if row else None
+
+    def revoke_sessions(self, user_id: int) -> None:
+        with self._conn() as db:
+            db.execute("UPDATE users SET session_version = session_version + 1 WHERE id=?", (user_id,))
 
     # 할 일
     def add_tasks(self, user_id: int, tasks: list[Task]) -> int:

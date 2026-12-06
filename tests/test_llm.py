@@ -153,7 +153,11 @@ def test_client_repr_hides_key():
 # 규칙 기반 fallback
 def test_fallback_turns_each_dated_line_into_a_task():
     tasks = fallback_extract(SOURCE, NOW)
-    assert [(t.title, t.due.day) for t in tasks] == [("제출 기한", 9), ("[KHUDA] 발표자료는 올려주세요.", 10)]
+    # '제출 기한'처럼 일반적인 제목은 바로 위 제목 줄을 붙여 맥락을 살린다 (review C9)
+    assert [(t.title, t.due.day) for t in tasks] == [
+        ("[오픈소스SW] HW6 안내 - 제출 기한", 9),
+        ("[KHUDA] 발표자료는 올려주세요.", 10),
+    ]
     assert all(t.source == "rule" for t in tasks)
     assert tasks[0].evidence == "- 제출 기한: 12/9(수) 23:59:59"
 
@@ -170,3 +174,49 @@ def test_fallback_uses_line_itself_when_title_would_be_empty():
 
 def test_fallback_on_text_without_dates_is_empty():
     assert fallback_extract("다들 수고하셨습니다!", NOW) == []
+
+
+# --- 리뷰 반영 (docs/review.md C1, C11) ---
+def test_null_content_counts_as_bad_reply_instead_of_crashing():
+    llm, post = client({"choices": [{"message": {"content": None}}]}, chat(json.dumps(GOOD)))
+    result = extract_tasks(SOURCE, NOW, llm)
+    assert len(post.calls) == 2 and len(result.tasks) == 2
+
+
+def test_list_of_text_parts_content_is_joined():
+    parts = [{"type": "text", "text": json.dumps(GOOD)}]
+    llm, post = client({"choices": [{"message": {"content": parts}}]})
+    result = extract_tasks(SOURCE, NOW, llm)
+    assert len(post.calls) == 1 and len(result.tasks) == 2
+
+
+def test_tasks_null_means_zero_tasks_not_bad_json():
+    llm, post = client(chat(json.dumps({"tasks": None})))
+    result = extract_tasks(SOURCE, NOW, llm)
+    assert len(post.calls) == 1
+    assert result.used_fallback is False and result.tasks == []
+
+
+def test_prompt_states_the_same_year_rule_as_the_code():
+    llm, post = client(chat(json.dumps(GOOD)))
+    extract_tasks(SOURCE, NOW, llm)
+    system = post.calls[0]["json"]["messages"][0]["content"]
+    assert "30일" in system and "가장 가까운 미래" not in system
+
+
+# --- 리뷰 반영 (docs/review.md C9) ---
+def test_fallback_generic_title_gets_heading_context():
+    text = "[과제 3] 데이터베이스 설계\n- 마감: 12/9 23:59"
+    [task] = fallback_extract(text, NOW)
+    assert task.title == "[과제 3] 데이터베이스 설계 - 마감"
+
+
+def test_fallback_range_becomes_one_task_due_at_the_end():
+    [task] = fallback_extract("- 신청기간: 12/1~12/12", NOW)
+    assert task.title == "신청기간" and task.due.day == 12
+
+
+def test_fallback_ignores_bare_today_without_deadline_words():
+    assert fallback_extract("오늘 공지 드립니다", NOW) == []
+    [task] = fallback_extract("오늘 자정까지 설문 제출", NOW)
+    assert task.due.day == 6
