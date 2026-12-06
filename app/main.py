@@ -5,7 +5,8 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime
+import threading
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -16,11 +17,15 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.board import build_board
 from app.dates import KST
+from app.guard import BodySizeLimit, RateLimiter, SameOriginPost
 from app.ics import build_ics
 from app.llm import LLMClient, extract_tasks
 from app.storage import Storage, UserError
 
-MAX_TEXT = 20_000
+MAX_TEXT = 10_000
+EXTRACTS_PER_WINDOW = (10, timedelta(minutes=10))  # 사용자당 10분에 10번 (LLM 비용 보호)
+LOGIN_FAILURES = (5, timedelta(minutes=15))  # 아이디당 15분에 5번 틀리면 잠금
+MAX_CONCURRENT_LLM = 4  # 동시에 LLM을 부르는 요청 수. 넘으면 규칙 기반으로 바로 처리
 TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 STATUS_LABEL = {"overdue": "지남", "urgent": "24시간 이내", "this_week": "이번 주", "later": "여유"}
 FALLBACK_LABEL = {
@@ -28,6 +33,7 @@ FALLBACK_LABEL = {
     "call_failed": "LLM 호출이 실패해",
     "bad_json": "LLM 응답 형식이 두 번 틀려",
     "all_discarded": "LLM이 낸 항목이 모두 검증에서 버려져",
+    "busy": "지금 LLM 요청이 많아",
 }
 
 
@@ -41,14 +47,23 @@ def create_app(
     store = Storage(db_path)
     app = FastAPI(title="마감 레이더", docs_url=None, redoc_url=None)
     app.add_middleware(
-        SessionMiddleware, secret_key=secret or store.secret(), same_site="lax", https_only=False, max_age=14 * 24 * 3600
+        SessionMiddleware, secret_key=secret or store.secret(), same_site="lax", https_only=False, max_age=7 * 24 * 3600
     )
+    app.add_middleware(SameOriginPost)
+    app.add_middleware(BodySizeLimit)  # 마지막에 추가한 것이 가장 바깥: 크기 검사가 제일 먼저
+    extract_limit = RateLimiter(*EXTRACTS_PER_WINDOW, clock=clock)
+    login_failures = RateLimiter(*LOGIN_FAILURES, clock=clock)
+    llm_slots = threading.BoundedSemaphore(MAX_CONCURRENT_LLM)
 
     def current_user(request: Request) -> int | None:
-        uid = request.session.get("uid")
-        if uid is None or store.username(uid) is None:
+        uid, sv = request.session.get("uid"), request.session.get("sv")
+        if uid is None or sv is None or store.session_version(uid) != sv:
             return None
         return uid
+
+    def sign_in(request: Request, uid: int) -> None:
+        request.session.clear()
+        request.session.update({"uid": uid, "sv": store.session_version(uid)})
 
     def render_home(request: Request, uid: int | None, status_code: int = 200, **ctx) -> HTMLResponse:
         now = clock()
@@ -84,19 +99,27 @@ def create_app(
             uid = store.create_user(username, password)
         except UserError as e:
             return render_home(request, None, status_code=400, error=str(e))
-        request.session["uid"] = uid
+        sign_in(request, uid)
         return RedirectResponse("/", status_code=303)
 
     @app.post("/login")
     def login(request: Request, username: str = Form(""), password: str = Form("")):
+        key = username.strip().lower()
+        if login_failures.blocked(key):
+            return render_home(request, None, status_code=429, error="로그인 시도가 너무 많습니다. 15분 뒤에 다시 시도해 주세요.")
         uid = store.authenticate(username, password)
         if uid is None:
+            login_failures.hit(key)
             return render_home(request, None, status_code=401, error="아이디 또는 비밀번호가 맞지 않습니다.")
-        request.session["uid"] = uid
+        login_failures.reset(key)
+        sign_in(request, uid)
         return RedirectResponse("/", status_code=303)
 
     @app.post("/logout")
     def logout(request: Request):
+        uid = current_user(request)
+        if uid is not None:
+            store.revoke_sessions(uid)  # 예전 쿠키를 다시 써도 로그인되지 않게 한다
         request.session.clear()
         return RedirectResponse("/", status_code=303)
 
@@ -109,7 +132,17 @@ def create_app(
             return render_home(request, uid, status_code=400, error="공지 글을 붙여 넣어 주세요.")
         if len(text) > MAX_TEXT:
             return render_home(request, uid, status_code=413, error=f"글이 너무 깁니다. {MAX_TEXT:,}자 이하로 나눠 넣어 주세요.")
-        result = extract_tasks(text, clock(), llm)
+        if extract_limit.blocked(uid):
+            return render_home(request, uid, status_code=429, error="요청이 너무 많습니다. 몇 분 뒤에 다시 시도해 주세요.")
+        extract_limit.hit(uid)
+        if llm_slots.acquire(blocking=False):
+            try:
+                result = extract_tasks(text, clock(), llm)
+            finally:
+                llm_slots.release()
+        else:
+            result = extract_tasks(text, clock(), None)
+            result.fallback_reason = "busy"
         saved = store.add_tasks(uid, result.tasks)
         discarded = sum(result.discarded.values())
         store.record_extraction(result.llm_calls, result.llm_failures, discarded, result.used_fallback, saved)
@@ -142,6 +175,8 @@ def create_app(
 
     @app.get("/stats", response_class=HTMLResponse)
     def stats_page(request: Request):
+        if current_user(request) is None:
+            return RedirectResponse("/", status_code=303)
         return TEMPLATES.TemplateResponse(
             request,
             "stats.html",
@@ -154,7 +189,9 @@ def create_app(
         )
 
     @app.get("/stats.json")
-    def stats_json():
+    def stats_json(request: Request):
+        if current_user(request) is None:
+            return Response("login required", status_code=401)
         return store.stats()
 
     def health_body() -> dict:
@@ -169,7 +206,7 @@ def create_app(
         }
 
     @app.get("/health")
-    def health():
+    async def health():  # 추출 요청이 스레드풀을 다 써도 상태 확인은 막히지 않게 async로 둔다
         body = health_body()
         return JSONResponse(body, status_code=200 if body["status"] == "ok" else 503)
 
@@ -188,4 +225,5 @@ def app_from_env() -> FastAPI:
         llm=llm,
         clock=lambda: datetime.now(KST),
         version=os.environ.get("APP_VERSION", "dev"),
+        secret=os.environ.get("SESSION_SECRET") or None,  # 없으면 DB에 만든 값을 쓴다
     )
