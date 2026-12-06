@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}마감 레이더{% endblock %}</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#191f28; --sub:#6b7684; --line:#e5e8eb; --brand:#3182f6;
+          --red:#f04452; --orange:#ff8a00; --green:#12b886; --gray:#8b95a1; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Pretendard, -apple-system, sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); }
+  .wrap { max-width:960px; margin:0 auto; padding:0 20px; }
+  header .wrap { display:flex; align-items:center; gap:24px; height:60px; }
+  .logo { font-weight:800; font-size:18px; display:flex; align-items:center; gap:8px; text-decoration:none; color:var(--ink); }
+  .logo span { background:var(--brand); color:#fff; border-radius:8px; padding:2px 8px; font-size:13px; }
+  nav a { color:var(--sub); text-decoration:none; margin-right:16px; font-size:15px; }
+  nav a:hover { color:var(--ink); }
+  .who { margin-left:auto; color:var(--sub); font-size:14px; display:flex; gap:10px; align-items:center; }
+  main { padding:28px 0 60px; }
+  .card { background:var(--card); border-radius:16px; padding:22px; margin-bottom:18px; box-shadow:0 1px 2px rgba(0,0,0,.04); }
+  h1 { font-size:24px; margin:0 0 18px; }
+  h2 { font-size:17px; margin:0 0 14px; }
+  textarea, input[type=text], input[type=password] { width:100%; border:1px solid var(--line); border-radius:10px;
+          padding:12px; font:inherit; font-size:15px; background:#fafbfc; }
+  textarea { min-height:150px; resize:vertical; }
+  button, .btn { background:var(--brand); color:#fff; border:0; border-radius:10px; padding:10px 18px; font:inherit;
+          font-weight:600; cursor:pointer; text-decoration:none; display:inline-block; font-size:15px; }
+  .btn.ghost, button.ghost { background:#eef3ff; color:var(--brand); }
+  button.link { background:none; color:var(--sub); padding:0; font-weight:400; font-size:14px; }
+  .row { display:flex; gap:10px; align-items:center; }
+  .alert { border-radius:12px; padding:12px 16px; margin-bottom:16px; font-size:15px; }
+  .alert.error { background:#fff0f1; color:#c22333; }
+  .alert.info { background:#eef6ff; color:#1b64da; }
+  .alert.warn { background:#fff6e5; color:#b35c00; }
+  .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .stat { background:var(--card); border-radius:14px; padding:18px; }
+  .stat b { font-size:26px; display:block; }
+  .stat small { color:var(--sub); }
+  table { width:100%; border-collapse:collapse; }
+  td, th { text-align:left; padding:12px 8px; border-bottom:1px solid var(--line); font-size:15px; vertical-align:top; }
+  th { color:var(--sub); font-weight:500; font-size:13px; }
+  .pill { display:inline-block; border-radius:999px; padding:3px 10px; font-size:12px; font-weight:600; white-space:nowrap; }
+  .overdue { background:#f2f4f6; color:var(--gray); }
+  .urgent { background:#fff0f1; color:var(--red); }
+  .this_week { background:#fff6e5; color:var(--orange); }
+  .later { background:#e6fcf5; color:var(--green); }
+  .dday { font-weight:800; font-size:16px; white-space:nowrap; }
+  .muted { color:var(--sub); font-size:13px; }
+  .src { font-size:11px; color:var(--gray); border:1px solid var(--line); border-radius:6px; padding:1px 6px; }
+  tr.is-overdue td { color:var(--gray); }
+  footer { color:var(--gray); font-size:12px; text-align:center; padding:20px; }
+  @media (max-width:700px) { .grid { grid-template-columns:repeat(2,1fr); } .hide-sm { display:none; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="logo" href="/"><span>D-</span>마감 레이더</a>
+  <nav><a href="/">보드</a><a href="/stats">운영 현황</a></nav>
+  <div class="who">
+    {% if user %}{{ user }}님
+      <form method="post" action="/logout" style="margin:0"><button class="link" type="submit">로그아웃</button></form>
+    {% endif %}
+  </div>
+</div></header>
+<main><div class="wrap">{% block body %}{% endblock %}</div></main>
+<footer>마감 레이더 · 버전 {{ version[:7] }}</footer>
+</body>
+</html>

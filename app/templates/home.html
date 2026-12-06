@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block body %}
+{% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+
+{% if not user %}
+  <div class="card">
+    <h1>공지에 흩어진 마감, 한 번에 모으기</h1>
+    <p class="muted">수업 공지·단톡방·동아리 공지를 붙여 넣으면 마감을 뽑아 D-day 순으로 정리하고 캘린더로 내보냅니다.
+      LLM이 뽑은 마감은 원문에 실제로 있는 문장인지 검증한 뒤에만 저장합니다.</p>
+  </div>
+  <div class="row" style="align-items:stretch; gap:18px; flex-wrap:wrap">
+    <form class="card" method="post" action="/login" style="flex:1; min-width:260px">
+      <h2>로그인</h2>
+      <p><input type="text" name="username" placeholder="아이디" autocomplete="username"></p>
+      <p><input type="password" name="password" placeholder="비밀번호" autocomplete="current-password"></p>
+      <button type="submit">로그인</button>
+    </form>
+    <form class="card" method="post" action="/signup" style="flex:1; min-width:260px">
+      <h2>처음이에요</h2>
+      <p><input type="text" name="username" placeholder="아이디 (3~20자)" autocomplete="username"></p>
+      <p><input type="password" name="password" placeholder="비밀번호 (8자 이상)" autocomplete="new-password"></p>
+      <button type="submit" class="ghost">가입하기</button>
+    </form>
+  </div>
+{% else %}
+  {% if notice %}
+    <div class="alert {{ 'warn' if notice.fallback else 'info' }}">
+      마감 {{ notice.found }}개를 찾아 {{ notice.saved }}개를 새로 저장했습니다.
+      {% if notice.discarded %} 검증에서 버린 항목 {{ notice.discarded }}개.{% endif %}
+      {% if notice.fallback %}<br>{{ notice.fallback }} 규칙 기반 추출로 대신 정리했습니다.{% endif %}
+    </div>
+  {% endif %}
+
+  <form class="card" method="post" action="/extract">
+    <h2>공지 붙여 넣기</h2>
+    <textarea name="text" placeholder="예) [수업] 레포트 마감은 12월 15일 오후 6시입니다.&#10;[동아리] 발표자료는 다음 주 금요일까지 올려주세요."></textarea>
+    <div class="row" style="margin-top:12px">
+      <button type="submit">마감 뽑기</button>
+      <span class="muted">오늘 {{ now.strftime('%Y-%m-%d %H:%M') }} 기준</span>
+    </div>
+  </form>
+
+  <div class="card">
+    <div class="row" style="margin-bottom:8px">
+      <h2 style="margin:0">내 마감 {{ rows|length }}개</h2>
+      {% if rows %}<a class="btn ghost" href="/calendar.ics" style="margin-left:auto">캘린더로 내보내기 (.ics)</a>{% endif %}
+    </div>
+    {% if rows %}
+    <table>
+      <tr><th>D-day</th><th>할 일</th><th class="hide-sm">마감</th><th>상태</th><th></th></tr>
+      {% for task_id, r in rows %}
+      <tr class="{{ 'is-overdue' if r.status == 'overdue' else '' }}">
+        <td class="dday">{{ r.dday }}</td>
+        <td>{{ r.task.title }}
+          <div class="muted">근거: “{{ r.task.evidence }}”
+            <span class="src">{{ 'LLM' if r.task.source == 'llm' else '규칙' }}</span>
+            {% if r.task.warning == 'weekday_mismatch' %}<span class="src" style="color:#b35c00">요일 불일치 확인</span>{% endif %}
+          </div>
+        </td>
+        <td class="hide-sm">{{ r.task.due.strftime('%m/%d %H:%M') }}</td>
+        <td><span class="pill {{ r.status }}">{{ labels[r.status] }}</span></td>
+        <td><form method="post" action="/tasks/{{ task_id }}/delete" style="margin:0"><button class="link" type="submit">삭제</button></form></td>
+      </tr>
+      {% endfor %}
+    </table>
+    {% else %}
+      <p class="muted">아직 저장된 마감이 없습니다. 위에 공지를 붙여 넣어 보세요.</p>
+    {% endif %}
+  </div>
+{% endif %}
+{% endblock %}

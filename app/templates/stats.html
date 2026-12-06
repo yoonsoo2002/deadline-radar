@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}운영 현황 · 마감 레이더{% endblock %}
+{% block body %}
+<h1>운영 현황</h1>
+<div class="grid" style="margin-bottom:18px">
+  <div class="stat"><b>{{ stats.llm_calls }}</b><small>LLM 호출</small></div>
+  <div class="stat"><b>{{ stats.llm_failures }}</b><small>호출 실패</small></div>
+  <div class="stat"><b>{{ stats.discarded }}</b><small>검증에서 버린 항목</small></div>
+  <div class="stat"><b>{{ stats.fallbacks }}</b><small>대체 동작 횟수</small></div>
+</div>
+<div class="row" style="align-items:stretch; gap:18px; flex-wrap:wrap">
+  <div class="card" style="flex:1; min-width:260px">
+    <h2>서비스 상태</h2>
+    <table>
+      <tr><td>전체</td><td><span class="pill {{ 'later' if health.status == 'ok' else 'urgent' }}">{{ health.status }}</span></td></tr>
+      <tr><td>데이터베이스</td><td>{{ health.db }} (구조 버전 {{ health.schema }})</td></tr>
+      <tr><td>LLM</td><td>{{ health.llm }} · {{ health.model }}</td></tr>
+      <tr><td>배포 버전</td><td><code>{{ health.version[:7] }}</code></td></tr>
+    </table>
+  </div>
+  <div class="card" style="flex:1; min-width:260px">
+    <h2>누적 처리</h2>
+    <table>
+      <tr><td>추출 요청</td><td>{{ stats.extractions }}회</td></tr>
+      <tr><td>저장된 마감</td><td>{{ stats.tasks_saved }}개</td></tr>
+    </table>
+  </div>
+</div>
+{% endblock %}
