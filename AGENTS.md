@@ -39,6 +39,7 @@
 | `app/ics.py` | 순수 로직 | 캘린더 파일(.ics) 만들기 |
 | `app/llm.py` | 외부 호출 | OpenAI 호환 LLM 클라이언트, 재시도·fallback |
 | `app/storage.py` | DB | SQLite (사용자, 할 일, 운영 통계) |
+| `app/guard.py` | 웹 보안 | 요청 크기 제한, 다른 사이트 POST 차단, 횟수 제한 |
 | `app/main.py` | 웹 | FastAPI 화면, `/health` |
 
 ## 테스트 실행

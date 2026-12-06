@@ -16,7 +16,8 @@
 | 보드 | D-day, 상태(지남, 24시간 이내, 이번 주, 여유), 근거 문장, LLM과 규칙 중 무엇으로 찾았는지 표시 |
 | 캘린더 | `.ics` 내보내기 (Google 캘린더, 애플 캘린더에서 가져오기) |
 | 계정 | 회원가입, 로그인. 다른 사용자의 마감은 보거나 지울 수 없음 |
-| 운영 현황 | `/stats`: LLM 호출, 실패, 버린 항목, 대체 동작 횟수. `/health`: DB, LLM, 배포 버전 |
+| 운영 현황 | `/stats`(로그인 필요): LLM 호출, 실패, 버린 항목, 대체 동작 횟수. `/health`: DB, LLM, 배포 버전 |
+| 보안 | 요청 128KB 제한, 추출 10분 10회, 로그인 15분 5회 실패 시 잠금, 다른 사이트에서 온 POST 차단, 로그아웃 시 세션 무효화 |
 
 ## 빠르게 실행하기 (Docker)
 
@@ -29,7 +30,7 @@ docker compose up -d --build
 
 브라우저에서 <http://localhost:9090> 을 열고 가입한 뒤 공지를 붙여 넣습니다. 상태 확인은 <http://localhost:9090/health> 에서 합니다.
 
-> 데이터(계정, 마감)는 Docker 볼륨 `deadline-radar_radar-data`에 저장되어 컨테이너를 다시 만들어도 남습니다.
+> 데이터(계정, 마감)는 Docker 볼륨에 저장되어 컨테이너를 다시 만들어도 남습니다. 직접 실행하면 `deadline-radar-dev-data`, CI/CD 배포는 `deadline-radar-data` 볼륨을 씁니다.
 
 ## 직접 실행하기 (Python 3.12)
 
@@ -49,7 +50,8 @@ DB_PATH=./data/radar.db uvicorn --factory app.main:app_from_env --port 9090
 | `LLM_BASE_URL` | Gemini OpenAI 호환 주소 | OpenAI 호환 API라면 ChatKHU, OpenAI 등 무엇이든 가능 |
 | `LLM_MODEL` | `gemini-2.5-flash` | 모델 이름 |
 | `DB_PATH` | `/data/radar.db` | SQLite 파일 위치 |
-| `PORT` | `9090` | compose에서 여는 포트 |
+| `PORT` | `9090` | compose에서 여는 포트 (`127.0.0.1`에만 열림) |
+| `SESSION_SECRET` | (없으면 DB에 만든 값) | 로그인 쿠키 서명 키 |
 
 ## 구조
 
