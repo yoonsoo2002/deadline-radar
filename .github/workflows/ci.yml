@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12.12"
+          python-version: "3.12"
       - run: pip install -r requirements-dev.txt
       - name: Run tests (실제 LLM과 네트워크는 부르지 않는다)
         run: python -m pytest -q
