@@ -1,0 +1,13 @@
+# 비밀값과 로컬 데이터 (커밋 금지)
+.env
+data/
+*.db
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 배포 로그
+deploy-logs/
