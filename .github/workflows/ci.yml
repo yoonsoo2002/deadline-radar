@@ -82,6 +82,17 @@ jobs:
             Where-Object { Test-Path (Join-Path $_ 'docker.exe') } | Select-Object -First 1
           if (-not $bin) { Write-Host '::error::Docker CLI not found'; exit 1 }
           Add-Content -Path $env:GITHUB_PATH -Value $bin
+      - name: Prepare isolated Docker config (keeps compose plugin)
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/docker-config
+        run: |
+          # 별도 설정 폴더에는 compose 플러그인 위치가 없으므로 Docker Desktop의 플러그인 폴더를 알려 준다.
+          New-Item -ItemType Directory -Force $env:DOCKER_CONFIG | Out-Null
+          $dirs = @((Join-Path $env:USERPROFILE '.docker\cli-plugins'), (Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\resources\cli-plugins'), (Join-Path $env:ProgramFiles 'Docker\cli-plugins')) | Where-Object { Test-Path $_ }
+          $json = @{ cliPluginsExtraDirs = @($dirs) } | ConvertTo-Json
+          [IO.File]::WriteAllText((Join-Path $env:DOCKER_CONFIG 'config.json'), $json, (New-Object Text.UTF8Encoding $false))
+          docker compose version
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::docker compose plugin not found'; exit 1 }
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
         env:
