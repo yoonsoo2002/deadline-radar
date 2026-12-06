@@ -53,8 +53,15 @@ function Wait-Healthy([string]$Version) {
 
 function Start-Web([string]$Img) {
     $env:IMAGE = $Img
-    docker compose -p $project up -d --no-build --pull never --force-recreate web | Out-Host
-    return ($LASTEXITCODE -eq 0)
+    # Docker Desktop on Windows can hold the old port binding for a few seconds after the old
+    # container stops ("Only one usage of each socket address"). Retry before giving up.
+    for ($try = 1; $try -le 4; $try++) {
+        docker compose -p $project up -d --no-build --pull never --force-recreate web | Out-Host
+        if ($LASTEXITCODE -eq 0) { return $true }
+        Write-Host "compose up failed (try $try of 4); waiting for the port to be released..."
+        Start-Sleep -Seconds 5
+    }
+    return $false
 }
 
 # 1. Remember what is running now (by image ID, so later rebuilds of a tag cannot change it).
