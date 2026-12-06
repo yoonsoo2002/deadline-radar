@@ -25,9 +25,24 @@ def _escape(text: str) -> str:
         text.replace("\\", "\\\\")
         .replace(";", "\\;")
         .replace(",", "\\,")
-        .replace("\r\n", "\\n")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
         .replace("\n", "\\n")
     )
+
+
+def _fold(line: str, limit: int = 75) -> str:
+    """RFC 5545 3.1: 한 줄이 75바이트를 넘으면 CRLF+공백으로 접는다. UTF-8 글자 중간은 자르지 않는다."""
+    out, current, size = [], "", 0
+    for ch in line:
+        n = len(ch.encode("utf-8"))
+        if size + n > limit:
+            out.append(current)
+            current, size = " ", 1  # 이어지는 줄은 공백 하나로 시작한다
+        current += ch
+        size += n
+    out.append(current)
+    return "\r\n".join(out)
 
 
 def _local(dt: datetime) -> str:
@@ -50,7 +65,7 @@ def build_ics(tasks: list[Task], now: datetime) -> str:
             "END:VEVENT",
         ]
     lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"
+    return "\r\n".join(_fold(line) for line in lines) + "\r\n"
 
 
 def _utc(dt: datetime) -> str:
