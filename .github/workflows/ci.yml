@@ -1,0 +1,93 @@
+name: CI/CD
+
+# push -> test -> build -> deploy
+# test가 실패하면 build와 deploy는 실행되지 않는다(needs). 서버는 이전 버전을 계속 서비스한다.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:                                   # 1. 게이트
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.12"
+      - run: pip install -r requirements-dev.txt
+      - name: Run tests (실제 LLM과 네트워크는 부르지 않는다)
+        run: python -m pytest -q
+        # CI에는 LLM_API_KEY를 넣지 않는다. 테스트는 가짜 post 함수를 주입한다.
+
+  build:                                  # 2. 이미지 -> Docker Hub (테스트 통과 시에만)
+    name: build
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build (and push on main)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }}
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME || 'pr' }}/deadline-radar:latest
+            ${{ secrets.DOCKERHUB_USERNAME || 'pr' }}/deadline-radar:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:                                 # 3. 내 PC의 self-hosted runner
+    name: deploy
+    needs: build
+    # Pull Request(남이 보낸 코드 포함)로는 절대 내 PC에서 실행되지 않게 main push에서만 배포한다.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Windows, X64, deadline-radar]
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-deadline-radar
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
+    env:
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/deadline-radar:${{ github.sha }}
+      EXPECTED_VERSION: ${{ github.sha }}
+      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}     # 배포 단계에서만 컨테이너 환경 변수로 넘긴다
+      PORT: "9090"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add Docker Desktop CLI to PATH
+        run: |
+          if (Get-Command docker -ErrorAction SilentlyContinue) { exit 0 }
+          $bin = @((Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\resources\bin'), (Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin')) |
+            Where-Object { Test-Path (Join-Path $_ 'docker.exe') } | Select-Object -First 1
+          if (-not $bin) { Write-Host '::error::Docker CLI not found'; exit 1 }
+          Add-Content -Path $env:GITHUB_PATH -Value $bin
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Deploy, check /health, roll back on failure
+        run: |
+          & .\deploy\deploy.ps1 -Image $env:IMAGE -ExpectedVersion $env:EXPECTED_VERSION -Port $env:PORT
+          exit $LASTEXITCODE
