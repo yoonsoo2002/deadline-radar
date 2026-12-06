@@ -170,3 +170,31 @@ def test_fallback_uses_line_itself_when_title_would_be_empty():
 
 def test_fallback_on_text_without_dates_is_empty():
     assert fallback_extract("다들 수고하셨습니다!", NOW) == []
+
+
+# --- 리뷰 반영 (docs/review.md C1, C11) ---
+def test_null_content_counts_as_bad_reply_instead_of_crashing():
+    llm, post = client({"choices": [{"message": {"content": None}}]}, chat(json.dumps(GOOD)))
+    result = extract_tasks(SOURCE, NOW, llm)
+    assert len(post.calls) == 2 and len(result.tasks) == 2
+
+
+def test_list_of_text_parts_content_is_joined():
+    parts = [{"type": "text", "text": json.dumps(GOOD)}]
+    llm, post = client({"choices": [{"message": {"content": parts}}]})
+    result = extract_tasks(SOURCE, NOW, llm)
+    assert len(post.calls) == 1 and len(result.tasks) == 2
+
+
+def test_tasks_null_means_zero_tasks_not_bad_json():
+    llm, post = client(chat(json.dumps({"tasks": None})))
+    result = extract_tasks(SOURCE, NOW, llm)
+    assert len(post.calls) == 1
+    assert result.used_fallback is False and result.tasks == []
+
+
+def test_prompt_states_the_same_year_rule_as_the_code():
+    llm, post = client(chat(json.dumps(GOOD)))
+    extract_tasks(SOURCE, NOW, llm)
+    system = post.calls[0]["json"]["messages"][0]["content"]
+    assert "30일" in system and "가장 가까운 미래" not in system
