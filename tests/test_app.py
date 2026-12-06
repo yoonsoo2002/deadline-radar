@@ -32,7 +32,7 @@ def db(tmp_path):
 def test_health_reports_db_llm_and_version(db):
     c, _ = make_client(db)
     body = c.get("/health").json()
-    assert body == {"status": "ok", "db": "ok", "llm": "enabled", "model": "fake-model", "schema": 1, "version": "abc1234"}
+    assert body == {"status": "ok", "db": "ok", "llm": "enabled", "model": "fake-model", "schema": 2, "version": "abc1234"}
 
 
 def test_health_reports_llm_disabled_without_key(db):
