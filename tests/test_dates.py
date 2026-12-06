@@ -91,3 +91,39 @@ def test_invalid_calendar_date_is_ignored():
 
 def test_fraction_like_numbers_are_not_dates_when_out_of_range():
     assert parse_due("점수 13/20 받았어요", NOW) is None
+
+
+# --- 리뷰 반영 (docs/review.md C5~C8, C12, C13) ---
+def test_night_twelve_means_end_of_day():
+    assert parse_due("12/9 밤 12시", NOW) == kst(2026, 12, 9, 23, 59)
+    assert parse_due("12/9 저녁 12시", NOW) == kst(2026, 12, 9, 23, 59)
+
+
+def test_korean_dotted_dates_from_official_notices():
+    assert parse_due("2026. 12. 9.(수) 마감", NOW) == kst(2026, 12, 9)
+    assert parse_due("12. 9.(수) 마감", NOW) == kst(2026, 12, 9)
+    assert parse_due("12.9(수) 마감", NOW) == kst(2026, 12, 9)
+    assert parse_due("제출 2026.12.15 18:00", NOW) == kst(2026, 12, 15, 18, 0)
+
+
+def test_week_after_next():
+    assert parse_due("다다음 주 월요일까지", NOW) == kst(2026, 12, 14)
+
+
+def test_non_date_text_is_not_a_date():
+    for text in ("v1/2 버전", "점수 3/10점", "1/2 분량만", "Python 2024.1.5 설치", "평점 4.5", "오늘날 대학 교육은", "내일로 미루지 말자"):
+        assert parse_due(text, NOW) is None, text
+
+
+def test_hours_word_is_not_a_time():
+    assert parse_due("12/9 1시간 전까지", NOW) == kst(2026, 12, 9)
+
+
+def test_early_january_reads_late_december_as_last_year():
+    jan3 = datetime(2027, 1, 3, 9, 0, tzinfo=KST)
+    assert parse_due("12/28 과제", jan3) == kst(2026, 12, 28)
+
+
+def test_feb_29_moves_to_next_leap_year():
+    jan10 = datetime(2027, 1, 10, 9, 0, tzinfo=KST)
+    assert parse_due("2/29 제출", jan10) == kst(2028, 2, 29)
