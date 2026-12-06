@@ -26,7 +26,9 @@ SYSTEM_PROMPT = """너는 공지 글에서 마감이 있는 할 일을 뽑는 �
 규칙:
 - evidence는 원문 글자를 그대로 복사한다. 고치거나 요약하지 않는다.
 - evidence 안에 날짜 표현이 반드시 들어 있어야 한다.
-- 시각이 없으면 23:59로 쓴다. 연도가 없으면 오늘 기준으로 가장 가까운 미래로 본다.
+- 시각이 없으면 23:59로 쓴다.
+- 연도가 없는 날짜는 올해로 본다. 단, 오늘보다 30일 넘게 지난 날짜면 다음 해로 본다.
+- 제목에는 링크(URL)나 HTML을 넣지 않는다.
 - 마감이 없는 내용은 넣지 않는다."""
 
 
@@ -72,9 +74,12 @@ class LLMClient:
             timeout=self.timeout,
         )
         try:
-            return reply["choices"][0]["message"]["content"]
+            content = reply["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as e:
             raise LLMError("unexpected response shape") from e
+        if isinstance(content, list):  # [{"type": "text", "text": "..."}] 형태
+            content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+        return content if isinstance(content, str) else ""
 
 
 @dataclass
@@ -98,7 +103,7 @@ def _parse_json(content: str) -> object | None:
     except (ValueError, TypeError):
         return None
     if isinstance(data, dict) and "tasks" in data:
-        return data["tasks"]
+        return data["tasks"] if data["tasks"] is not None else []
     if isinstance(data, list):
         return data
     return None
