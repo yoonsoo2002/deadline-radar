@@ -20,8 +20,8 @@ jobs:
     name: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements-dev.txt
@@ -34,16 +34,16 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Log in to Docker Hub
         if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Build (and push on main)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: ${{ github.event_name == 'push' }}
@@ -71,20 +71,24 @@ jobs:
     env:
       IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/deadline-radar:${{ github.sha }}
       EXPECTED_VERSION: ${{ github.sha }}
-      LLM_API_KEY: ${{ secrets.LLM_API_KEY }}     # 배포 단계에서만 컨테이너 환경 변수로 넘긴다
       PORT: "9090"
     steps:
-      - uses: actions/checkout@v4
-      - name: Add Docker Desktop CLI to PATH
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check Docker Desktop is running
         run: |
-          if (Get-Command docker -ErrorAction SilentlyContinue) { exit 0 }
-          $bin = @((Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\resources\bin'), (Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin')) |
-            Where-Object { Test-Path (Join-Path $_ 'docker.exe') } | Select-Object -First 1
-          if (-not $bin) { Write-Host '::error::Docker CLI not found'; exit 1 }
-          Add-Content -Path $env:GITHUB_PATH -Value $bin
+          # GITHUB_PATH는 UTF-8로 써야 한다 (PowerShell 5.1 기본값 CP949로 쓰면 한글 사용자 폴더 경로가 깨진다).
+          if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+            $bin = @((Join-Path $env:LOCALAPPDATA 'Programs\DockerDesktop\resources\bin'), (Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin')) |
+              Where-Object { Test-Path (Join-Path $_ 'docker.exe') } | Select-Object -First 1
+            if (-not $bin) { Write-Host '::error::Docker CLI not found'; exit 1 }
+            [IO.File]::AppendAllText($env:GITHUB_PATH, $bin + "`n", (New-Object Text.UTF8Encoding $false))
+            $env:PATH = "$bin;$env:PATH"
+          }
+          docker info --format 'Docker {{.ServerVersion}}' | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::Docker Desktop is not running on the runner PC.'; exit 1 }
       - name: Prepare isolated Docker config (keeps compose plugin)
         env:
-          DOCKER_CONFIG: ${{ runner.temp }}/docker-config
+          DOCKER_CONFIG: ${{ runner.temp }}\docker-config
         run: |
           # 별도 설정 폴더에는 compose 플러그인 위치가 없으므로 Docker Desktop의 플러그인 폴더를 알려 준다.
           New-Item -ItemType Directory -Force $env:DOCKER_CONFIG | Out-Null
@@ -94,15 +98,17 @@ jobs:
           docker compose version
           if ($LASTEXITCODE -ne 0) { Write-Host '::error::docker compose plugin not found'; exit 1 }
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         env:
-          DOCKER_CONFIG: ${{ runner.temp }}/docker-config   # 내 Docker Desktop 로그인을 건드리지 않는다
+          # 러너는 내 Windows 계정으로 돈다. 별도 Docker 설정 폴더를 써서 내 Docker Desktop 로그인을 건드리지 않는다.
+          DOCKER_CONFIG: ${{ runner.temp }}\docker-config
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Deploy, check /health, roll back on failure
         env:
-          DOCKER_CONFIG: ${{ runner.temp }}/docker-config
+          DOCKER_CONFIG: ${{ runner.temp }}\docker-config
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}   # 키는 이 단계에서만 컨테이너 환경 변수로 넘긴다
         run: |
           & .\deploy\deploy.ps1 -Image $env:IMAGE -ExpectedVersion $env:EXPECTED_VERSION -Port $env:PORT
           exit $LASTEXITCODE

@@ -9,7 +9,7 @@ services:
       args:
         GIT_SHA: ${GIT_SHA:-dev}
     ports:
-      - "${PORT:-9090}:8000"
+      - "127.0.0.1:${PORT:-9090}:8000"           # 이 PC에서만 접속 (평문 HTTP를 같은 와이파이에 노출하지 않음)
     environment:
       LLM_API_KEY: ${LLM_API_KEY:-}            # GitHub Secrets 또는 로컬 .env에서. 코드에는 절대 넣지 않는다
       LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
