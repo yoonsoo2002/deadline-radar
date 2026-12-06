@@ -26,7 +26,7 @@ def test_status_buckets():
 def test_dday_labels_count_calendar_days_in_kst():
     assert dday(datetime(2026, 12, 6, 23, 59, tzinfo=KST), NOW) == "D-DAY"
     assert dday(datetime(2026, 12, 7, 0, 30, tzinfo=KST), NOW) == "D-1"
-    assert dday(datetime(2026, 12, 9, 23, 59, tzinfo=KST), NOW) == "D-4"  # demo: broken on purpose
+    assert dday(datetime(2026, 12, 9, 23, 59, tzinfo=KST), NOW) == "D-3"
     assert dday(datetime(2026, 12, 4, 10, 0, tzinfo=KST), NOW) == "D+2"
 
 
