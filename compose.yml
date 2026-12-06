@@ -14,6 +14,7 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}            # GitHub Secrets 또는 로컬 .env에서. 코드에는 절대 넣지 않는다
       LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
       LLM_MODEL: ${LLM_MODEL:-gemini-2.5-flash}
+      SESSION_SECRET: ${SESSION_SECRET:-}      # 비어 있으면 DB에 만든 값을 쓴다
     volumes:
       - radar-data:/data                        # 계정과 마감은 여기 저장되어 재배포해도 남는다
     restart: unless-stopped
