@@ -1,0 +1,119 @@
+"""LLM 응답 검증 규칙 V1~V5 (docs/plan.md). LLM이 낸 항목은 그대로 믿지 않는다."""
+from datetime import datetime
+
+from app.dates import KST
+from app.validate import validate_item, validate_items
+
+NOW = datetime(2026, 12, 6, 22, 0, tzinfo=KST)
+SOURCE = """[오픈소스SW] HW6 안내
+- 제출 기한: 12/9(수) 23:59:59
+- 제출 방법: e-campus 업로드
+[KHUDA] 다음 주 금요일 오후 7시 정기 세션, 발표자료는 12/10까지 올려주세요."""
+
+
+def item(**kw):
+    base = {"title": "HW6 제출", "due": "2026-12-09 23:59", "evidence": "제출 기한: 12/9(수) 23:59:59"}
+    base.update(kw)
+    return base
+
+
+def test_valid_item_is_accepted():
+    task, reason = validate_item(item(), SOURCE, NOW)
+    assert reason is None
+    assert task.title == "HW6 제출"
+    assert task.due == datetime(2026, 12, 9, 23, 59, tzinfo=KST)
+
+
+# V1
+def test_evidence_not_in_source_is_discarded():
+    task, reason = validate_item(item(evidence="제출 기한: 12/19 23:59"), SOURCE, NOW)
+    assert task is None and reason == "no_evidence"
+
+
+def test_missing_or_empty_evidence_is_discarded():
+    raw = item()
+    del raw["evidence"]
+    assert validate_item(raw, SOURCE, NOW) == (None, "no_evidence")
+    assert validate_item(item(evidence="  "), SOURCE, NOW) == (None, "no_evidence")
+
+
+def test_evidence_matches_even_if_whitespace_differs():
+    task, reason = validate_item(item(evidence="제출 기한:   12/9(수)\n23:59:59"), SOURCE, NOW)
+    assert reason is None
+
+
+# V2
+def test_due_that_disagrees_with_evidence_is_discarded():
+    task, reason = validate_item(item(due="2026-12-19 23:59"), SOURCE, NOW)
+    assert task is None and reason == "date_mismatch"
+
+
+def test_evidence_without_any_date_is_discarded():
+    raw = item(evidence="제출 방법: e-campus 업로드")
+    assert validate_item(raw, SOURCE, NOW) == (None, "date_mismatch")
+
+
+def test_due_time_is_recomputed_from_evidence():
+    # LLM이 날짜는 맞게, 시각은 틀리게 줬다 -> 근거 문장에서 다시 계산한 값을 쓴다.
+    task, reason = validate_item(item(due="2026-12-09 09:00"), SOURCE, NOW)
+    assert reason is None
+    assert task.due == datetime(2026, 12, 9, 23, 59, tzinfo=KST)
+
+
+def test_relative_date_in_evidence_is_supported():
+    raw = item(title="KHUDA 정기 세션", due="2026-12-11 19:00", evidence="다음 주 금요일 오후 7시 정기 세션")
+    task, reason = validate_item(raw, SOURCE, NOW)
+    assert reason is None
+    assert task.due == datetime(2026, 12, 11, 19, 0, tzinfo=KST)
+
+
+# V3
+def test_null_or_blank_or_non_string_title_is_discarded():
+    for bad in (None, "", "   ", 123, ["HW6"]):
+        assert validate_item(item(title=bad), SOURCE, NOW) == (None, "bad_title")
+
+
+def test_overlong_title_is_discarded():
+    assert validate_item(item(title="가" * 121), SOURCE, NOW) == (None, "bad_title")
+
+
+def test_non_dict_item_is_discarded():
+    assert validate_item("HW6 12/9", SOURCE, NOW) == (None, "bad_item")
+
+
+# V4
+def test_malformed_due_is_discarded():
+    for bad in ("다음주쯤", None, 20261209, "2026-13-45 25:00"):
+        assert validate_item(item(due=bad), SOURCE, NOW) == (None, "bad_due")
+
+
+def test_iso_due_with_t_and_timezone_is_accepted():
+    task, reason = validate_item(item(due="2026-12-09T23:59:00+09:00"), SOURCE, NOW)
+    assert reason is None
+
+
+# 경고: 요일이 맞지 않는 근거는 저장하되 표시한다
+def test_weekday_mismatch_in_evidence_is_kept_with_warning():
+    source = "보고서 12/9(목) 마감"
+    task, reason = validate_item(item(evidence="보고서 12/9(목) 마감", due="2026-12-09 23:59"), source, NOW)
+    assert reason is None
+    assert task.warning == "weekday_mismatch"
+
+
+# V5 + 집계
+def test_validate_items_dedupes_and_counts_reasons():
+    raws = [
+        item(),
+        item(title=" hw6  제출 "),  # 제목 공백·대소문자만 다른 중복
+        item(evidence="지어낸 문장 12/9"),
+        item(title=None),
+        "not a dict",
+    ]
+    tasks, discarded = validate_items(raws, SOURCE, NOW)
+    assert [t.title for t in tasks] == ["HW6 제출"]
+    assert discarded == {"duplicate": 1, "no_evidence": 1, "bad_title": 1, "bad_item": 1}
+
+
+def test_validate_items_rejects_non_list_payload():
+    tasks, discarded = validate_items({"title": "x"}, SOURCE, NOW)
+    assert tasks == [] and discarded == {"bad_payload": 1}
