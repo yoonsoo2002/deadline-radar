@@ -84,10 +84,14 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $bin
       - name: Log in to Docker Hub
         uses: docker/login-action@v3
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/docker-config   # 내 Docker Desktop 로그인을 건드리지 않는다
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Deploy, check /health, roll back on failure
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/docker-config
         run: |
           & .\deploy\deploy.ps1 -Image $env:IMAGE -ExpectedVersion $env:EXPECTED_VERSION -Port $env:PORT
           exit $LASTEXITCODE

@@ -9,6 +9,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $project = "deadline-radar"
+$env:VOLUME_NAME = "deadline-radar-data"   # production data, separate from the dev volume
 $health = "http://127.0.0.1:$Port/health"
 
 function Get-RunningImage {
