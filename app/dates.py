@@ -34,6 +34,9 @@ class DateMatch:
     due: datetime
     text: str
     weekday_mismatch: bool = False
+    start: int = 0
+    end: int = 0
+    explicit_year: bool = True  # 연도가 적혀 있거나 상대 표현이면 True, "12/9"처럼 월/일만이면 False
 
 
 def _resolve_time(m: re.Match | None) -> time | None:
@@ -112,7 +115,17 @@ def find_dates(text: str, now: datetime) -> list[DateMatch]:
         if tm is not None and at is not None:
             end = tm.end()
         due = datetime.combine(day, at or END_OF_DAY, tzinfo=KST)
-        found.append(DateMatch(due=due, text=text[m.start():end].strip(), weekday_mismatch=mismatch))
+        explicit = bool(m.group("iso") or m.group("ky") or m.group("rel"))
+        found.append(
+            DateMatch(
+                due=due,
+                text=text[m.start():end].strip(),
+                weekday_mismatch=mismatch,
+                start=m.start(),
+                end=end,
+                explicit_year=explicit,
+            )
+        )
     return found
 
 
