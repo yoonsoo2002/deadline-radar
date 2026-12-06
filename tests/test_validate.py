@@ -117,3 +117,40 @@ def test_validate_items_dedupes_and_counts_reasons():
 def test_validate_items_rejects_non_list_payload():
     tasks, discarded = validate_items({"title": "x"}, SOURCE, NOW)
     assert tasks == [] and discarded == {"bad_payload": 1}
+
+
+# --- 리뷰 반영 (docs/review.md C2, C3, C4, S8) ---
+def test_evidence_that_is_only_a_fragment_of_another_date_is_rejected():
+    source = "레포트 제출: 12/12 23:59"
+    raw = {"title": "가짜", "due": "2027-02-01 23:59", "evidence": "2/1"}
+    assert validate_item(raw, source, NOW) == (None, "no_evidence")
+    source2 = "11/5 오후 3시 발표"
+    raw2 = {"title": "가짜", "due": "2027-01-05 23:59", "evidence": "1/5"}
+    assert validate_item(raw2, source2, NOW) == (None, "no_evidence")
+
+
+def test_time_outside_short_evidence_is_read_from_source():
+    source = "12/9 오후 3시 발표"
+    raw = {"title": "발표", "due": "2026-12-09 15:00", "evidence": "12/9"}
+    task, reason = validate_item(raw, source, NOW)
+    assert reason is None
+    assert task.due == datetime(2026, 12, 9, 15, 0, tzinfo=KST)
+
+
+def test_llm_year_guess_differs_but_month_day_match_is_accepted_with_code_year():
+    source = "11/20 과제 제출"  # 16일 전: 코드 규칙상 올해(지난 마감)
+    raw = {"title": "과제 제출", "due": "2027-11-20 23:59", "evidence": "11/20 과제 제출"}
+    task, reason = validate_item(raw, source, NOW)
+    assert reason is None
+    assert task.due == datetime(2026, 11, 20, 23, 59, tzinfo=KST)
+
+
+def test_explicit_year_in_evidence_must_match_exactly():
+    source = "2027-11-20 과제 제출"
+    raw = {"title": "과제 제출", "due": "2026-11-20 23:59", "evidence": "2027-11-20 과제 제출"}
+    assert validate_item(raw, source, NOW) == (None, "date_mismatch")
+
+
+def test_title_with_url_or_markup_is_rejected():
+    for bad in ("방문: http://evil.example/login", "<img src=x onerror=alert(1)>", "www.evil.example 접속"):
+        assert validate_item(item(title=bad), SOURCE, NOW) == (None, "bad_title")
