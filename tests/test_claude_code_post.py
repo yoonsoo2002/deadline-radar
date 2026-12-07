@@ -55,6 +55,18 @@ def test_runs_print_mode_without_tools_and_passes_prompts():
     assert call["timeout"] == 45
 
 
+def test_runs_isolated_from_personal_claude_settings():
+    # 실제 실행에서 배운 것: 개인 CLAUDE.md·스킬·훅이 섞이면 모델이 JSON 대신 비서처럼 표로 답했다.
+    runner = FakeRunner(cli_json("{}"))
+    claude_code_post(runner=runner, workdir="C:\\")("x", json={"messages": MESSAGES})
+    call = runner.calls[0]
+    args = call["args"]
+    assert args[args.index("--setting-sources") + 1] == "project"  # 개인(user) 설정과 훅을 읽지 않음
+    assert "--disable-slash-commands" in args  # 스킬 끔
+    assert "--strict-mcp-config" in args  # 연결된 MCP 도구 끔
+    assert call["cwd"] == "C:\\"  # 사용자 폴더 밖에서 실행해 상위 CLAUDE.md를 읽지 않음
+
+
 def test_cli_error_result_raises_llm_error():
     post = claude_code_post(runner=FakeRunner(cli_json("Failed to authenticate", is_error=True)))
     with pytest.raises(LLMError, match="authenticate"):
