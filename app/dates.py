@@ -21,14 +21,21 @@ _DATE = re.compile(
     r"|(?P<sl>(?<![A-Za-z0-9/.\-])(?P<sm>\d{1,2})/(?P<sd>\d{1,2})(?![\d/])" + _NOT_A_COUNT + r")"
     # 12. 9. / 12.9(수): 끝에 점이 있거나 요일이 붙어야 한다 ("평점 4.5"는 제외)
     r"|(?P<dot>(?<![A-Za-z0-9.])(?P<dm>\d{1,2})\.\s*(?P<dd>\d{1,2})(?:\.(?!\d)|(?=\s*\([월화수목금토일])))"
+    # 영어 공지: Dec 12 / December 15 / January 5th, 2027 (실제 모델 실행에서 추가)
+    r"|(?P<en>(?<![A-Za-z])(?P<emon>(?i:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?))(?![A-Za-z])\.?\s+(?P<eday>\d{1,2})(?:st|nd|rd|th)?(?!\d)"
+    r"(?:,?\s+(?P<eyear>20\d{2})(?!\d))?)"
     r"|(?P<rel>(?:오늘|내일|모레)(?!날|로)"
     r"|(?P<wk>이번\s*주|다다음\s*주|다음\s*주|담주)\s*(?P<rwd>[월화수목금토일])요일)"
 )
+_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
 EXPLICIT_YEAR_RANGE = (-1, 2)  # 연도가 적힌 날짜는 작년~2년 뒤만 마감으로 본다 ("Python 2024.1.5" 제외)
 _WEEKDAY_TAG = re.compile(r"\s*\((?P<wd>[월화수목금토일])(?:요일)?\)")
 _TIME = re.compile(
     r"\s*,?\s*(?:"
     r"(?P<named>자정|정오)"
+    # 영어 시각은 숫자만 있는 한국어 규칙보다 먼저 본다 ("11:59 PM"의 PM을 놓치지 않게)
+    r"|(?:at\s+)?(?P<eh>\d{1,2})(?::(?P<emi>\d{2}))?\s*(?P<eap>[AaPp]\.?\s?[Mm]\.?)"
     r"|(?:(?P<ampm>오전|오후|아침|새벽|저녁|밤)\s*)?(?P<h>\d{1,2})"
     r"(?::(?P<mi>\d{2})(?::\d{2})?|시(?!간)(?:\s*(?P<half>반)|\s*(?P<mi2>\d{1,2})분)?)"
     r")"
@@ -52,6 +59,11 @@ def _resolve_time(m: re.Match | None) -> time | None:
         return END_OF_DAY
     if m.group("named") == "정오":
         return time(12, 0)
+    if m.group("eh"):
+        h, minute = int(m.group("eh")) % 12, int(m.group("emi") or 0)
+        if m.group("eap")[0] in "Pp":
+            h += 12
+        return time(h, minute) if 0 <= minute <= 59 else None
     h = int(m.group("h"))
     minute = int(m.group("mi") or m.group("mi2") or (30 if m.group("half") else 0))
     ampm = m.group("ampm")
@@ -110,6 +122,10 @@ def _base_date(m: re.Match, now: datetime) -> date | None:
         return _infer_year(int(m.group("sm")), int(m.group("sd")), today)
     if m.group("dot"):
         return _infer_year(int(m.group("dm")), int(m.group("dd")), today)
+    if m.group("en"):
+        month = _MONTHS.index(m.group("emon")[:3].lower()) + 1
+        day = int(m.group("eday"))
+        return _explicit(int(m.group("eyear")), month, day, today) if m.group("eyear") else _infer_year(month, day, today)
     rel = m.group("rel")
     if rel == "오늘":
         return today
@@ -141,7 +157,7 @@ def find_dates(text: str, now: datetime) -> list[DateMatch]:
         if tm is not None and at is not None:
             end = tm.end()
         due = datetime.combine(day, at or END_OF_DAY, tzinfo=KST)
-        explicit = bool(m.group("iso") or m.group("ky") or m.group("rel"))
+        explicit = bool(m.group("iso") or m.group("ky") or m.group("eyear") or m.group("rel"))
         found.append(
             DateMatch(
                 due=due,
