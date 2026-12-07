@@ -50,6 +50,14 @@ class DateMatch:
     start: int = 0
     end: int = 0
     explicit_year: bool = True  # 연도가 적혀 있거나 상대 표현이면 True, "12/9"처럼 월/일만이면 False
+    ambiguous_hour: bool = False  # "3시"처럼 오전·오후 없이 시만 적혀 있으면 True (03시일 수도 15시일 수도)
+
+
+def _is_ambiguous_hour(m: re.Match | None) -> bool:
+    """오전·오후 없이 'N시'(1~12)만 적힌 경우. '15:00'이나 '오후 3시', '3 PM'은 애매하지 않다."""
+    if m is None or m.group("h") is None or m.group("ampm") or m.group("mi"):
+        return False
+    return 1 <= int(m.group("h")) <= 12
 
 
 def _resolve_time(m: re.Match | None) -> time | None:
@@ -69,6 +77,8 @@ def _resolve_time(m: re.Match | None) -> time | None:
     ampm = m.group("ampm")
     if ampm in ("저녁", "밤") and h == 12:
         return END_OF_DAY
+    if _is_ambiguous_hour(m) and 1 <= h <= 6:
+        h += 12  # 오전·오후 없는 1~6시는 보통 오후다 ("3시까지 제출" = 15시)
     if ampm in ("오후", "저녁", "밤") and h < 12:
         h += 12
     elif ampm in ("오전", "아침", "새벽") and h == 12:
@@ -157,6 +167,7 @@ def find_dates(text: str, now: datetime) -> list[DateMatch]:
         if tm is not None and at is not None:
             end = tm.end()
         due = datetime.combine(day, at or END_OF_DAY, tzinfo=KST)
+        ambiguous = at is not None and _is_ambiguous_hour(tm)
         explicit = bool(m.group("iso") or m.group("ky") or m.group("eyear") or m.group("rel"))
         found.append(
             DateMatch(
@@ -166,6 +177,7 @@ def find_dates(text: str, now: datetime) -> list[DateMatch]:
                 start=m.start(),
                 end=end,
                 explicit_year=explicit,
+                ambiguous_hour=ambiguous,
             )
         )
     return found

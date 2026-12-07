@@ -47,6 +47,17 @@ def _parse_llm_due(value: object) -> datetime | None:
     return dt.astimezone(KST)
 
 
+def _pick_time(match, llm_due: datetime) -> datetime:
+    """근거의 시각이 애매하면("3시") 모델의 해석이 가능한 값(03시 또는 15시)일 때 모델을 따른다."""
+    due = match.due
+    if not match.ambiguous_hour:
+        return due
+    readings = {due.hour % 12, due.hour % 12 + 12}
+    if llm_due.hour in readings and llm_due.minute == due.minute:
+        return due.replace(hour=llm_due.hour)
+    return due
+
+
 def validate_item(raw: object, source_text: str, now: datetime) -> tuple[Task | None, str | None]:
     """항목 하나를 검증한다. (Task, None) 또는 (None, 버린 이유)."""
     if not isinstance(raw, dict):
@@ -80,7 +91,7 @@ def validate_item(raw: object, source_text: str, now: datetime) -> tuple[Task | 
             same_month_day = (match.due.month, match.due.day) == (llm_due.month, llm_due.day)
             if same_day or (not match.explicit_year and same_month_day):
                 warning = "weekday_mismatch" if match.weekday_mismatch else None
-                return Task(title=_squash(title), due=match.due, evidence=ev, warning=warning), None
+                return Task(title=_squash(title), due=_pick_time(match, llm_due), evidence=ev, warning=warning), None
     if find_dates(ev, now) and not any(pos <= m.start < pos + len(ev) for pos in positions for m in src_dates):
         return None, "no_evidence"  # 근거가 다른 날짜의 일부 글자일 뿐이다 (예: "12/12" 속 "2/1")
     return None, "date_mismatch"
