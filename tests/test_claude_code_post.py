@@ -3,6 +3,7 @@
 배포 서비스에는 쓰지 않는다(구독은 개인 사용). 테스트는 claude를 실제로 실행하지 않고 가짜 runner를 주입한다.
 """
 import json
+import os
 import subprocess
 from datetime import datetime
 
@@ -21,7 +22,12 @@ class FakeRunner:
         self.stdout, self.returncode, self.exc, self.calls = stdout, returncode, exc, []
 
     def __call__(self, args, **kw):
-        self.calls.append({"args": args, **kw})
+        call = {"args": args, **kw}
+        if "--system-prompt-file" in args:  # 실행 시점에 파일 내용을 읽어 둔다 (끝나면 지워진다)
+            path = args[args.index("--system-prompt-file") + 1]
+            with open(path, encoding="utf-8") as f:
+                call["system_file"] = f.read()
+        self.calls.append(call)
         if self.exc:
             raise self.exc
         return subprocess.CompletedProcess(args, self.returncode, stdout=self.stdout, stderr="")
@@ -49,7 +55,7 @@ def test_runs_print_mode_without_tools_and_passes_prompts():
     assert args[:2] == ["claude", "-p"]
     assert args[args.index("--output-format") + 1] == "json"
     assert args[args.index("--tools") + 1] == ""  # 도구를 모두 끈다
-    assert args[args.index("--system-prompt") + 1] == "시스템 규칙"
+    assert call["system_file"] == "시스템 규칙"
     assert args[args.index("--model") + 1] == "sonnet"
     assert call["input"] == "공지 본문"  # 공지는 표준 입력으로
     assert call["timeout"] == 45
@@ -92,3 +98,16 @@ def test_plugs_into_the_same_llm_client_and_validation():
     result = extract_tasks(SOURCE, NOW, llm)
     assert result.used_fallback is False
     assert [t.title for t in result.tasks] == ["HW6 제출", "KHUDA 발표자료 업로드"]
+
+
+def test_multiline_system_prompt_goes_through_a_file_not_argv():
+    # 실제 실행에서 배운 것: Windows의 claude.cmd를 거치면 인자 속 줄바꿈 뒤가 잘려
+    # 시스템 프롬프트의 첫 줄만 모델에 도착했다 ("JSON만 출력" 규칙이 사라짐).
+    system = '첫 줄\n둘째 줄 "따옴표" {"tasks": []}\n셋째 줄'
+    runner = FakeRunner(cli_json("{}"))
+    claude_code_post(runner=runner)("x", json={"messages": [{"role": "system", "content": system}, MESSAGES[1]]})
+    call = runner.calls[0]
+    assert "--system-prompt" not in call["args"]
+    assert call["system_file"] == system
+    path = call["args"][call["args"].index("--system-prompt-file") + 1]
+    assert not os.path.exists(path)  # 쓰고 나면 지운다
