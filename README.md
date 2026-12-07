@@ -84,6 +84,11 @@ Browser ──> FastAPI (app/main.py) ──> LLM (OpenAI 호환, app/llm.py)
 | 시간 초과, HTTP 오류(예: 402 크레딧 소진) | 재시도 없이 규칙 기반 추출 (`call_failed`) | `tests/test_llm.py` |
 | 키 없음 | 호출하지 않고 규칙 기반 추출 (`no_key`) | `tests/test_llm.py` |
 | 낸 항목이 모두 검증에서 버려짐 | 규칙 기반으로 보충 (`all_discarded`) | `tests/test_llm.py` |
+| 근거 시각이 애매한데("3시") 15:00으로 답함 | 가능한 해석이면 모델을 따름 | `tests/test_validate.py` |
+
+### 실제 모델로 돌려 보기
+
+가짜 응답 테스트와 별도로, 같은 추출·검증 코드에 LLM만 이 PC의 Claude Code(`claude -p`)로 바꿔 실제 공지 4종을 돌렸습니다 (`python scripts/real_llm_check.py`). 네 번 돌리며 찾은 문제(개인 설정 섞임, 시스템 프롬프트가 첫 줄만 전달됨, 영어 날짜 미지원, "3시"를 03:00으로 저장)를 모두 test → fix로 고쳤고, 마지막 실행은 9개 저장·버림 0·대체 0이었습니다. 자세한 기록: [docs/real_llm.md](docs/real_llm.md)
 
 ## CI/CD
 
