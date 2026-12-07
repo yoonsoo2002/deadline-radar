@@ -7,24 +7,43 @@ LLMClient·검증·대체 동작은 배포 서비스와 똑같은 코드를 그�
 from __future__ import annotations
 
 import json as _json
+import os
 import subprocess
 from typing import Callable
 
 from app.llm import LLMError
 
 
-def claude_code_post(runner: Callable | None = None, model: str | None = None, executable: str = "claude"):
+def _default_workdir() -> str:
+    """사용자 폴더 밖. 상위 폴더의 CLAUDE.md(개인 지침)가 읽히지 않게 한다."""
+    return (os.environ.get("SystemDrive", "C:") + "\\") if os.name == "nt" else "/"
+
+
+def claude_code_post(
+    runner: Callable | None = None,
+    model: str | None = None,
+    executable: str = "claude",
+    workdir: str | None = None,
+):
     run = runner or subprocess.run
+    cwd = workdir or _default_workdir()
 
     def post(url: str, headers: dict | None = None, json: dict | None = None, timeout: float | None = None) -> dict:
         messages = (json or {}).get("messages", [])
         system = "\n\n".join(m["content"] for m in messages if m.get("role") == "system")
         user = "\n\n".join(m["content"] for m in messages if m.get("role") != "system")
-        args = [executable, "-p", "--output-format", "json", "--tools", "", "--system-prompt", system]
+        args = [
+            executable, "-p", "--output-format", "json",
+            "--tools", "",                       # 도구를 모두 끈다: 순수하게 답만
+            "--setting-sources", "project",      # 개인(user) 설정과 훅을 읽지 않는다
+            "--disable-slash-commands",          # 개인 스킬을 끈다
+            "--strict-mcp-config",               # 연결된 MCP 도구 서버를 끈다
+            "--system-prompt", system,
+        ]
         if model:
             args += ["--model", model]
         try:
-            proc = run(args, input=user, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+            proc = run(args, input=user, capture_output=True, text=True, encoding="utf-8", timeout=timeout, cwd=cwd)
         except subprocess.TimeoutExpired as e:
             raise TimeoutError(f"claude -p timed out after {e.timeout}s") from e
         try:
