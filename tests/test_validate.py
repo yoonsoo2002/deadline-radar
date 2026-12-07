@@ -164,3 +164,23 @@ def test_english_evidence_is_accepted():
     task, reason = validate_item(raw, source, NOW)
     assert reason is None
     assert task.due == datetime(2026, 12, 12, 23, 59, tzinfo=KST)
+
+
+# --- 실제 모델 실행: 애매한 시각은 모델의 해석이 가능한 범위면 모델을 따른다 ---
+CHAT = "다들 고생 많았어요!! 내일 3시까지 회의록 드라이브에 올려주세요~"
+
+
+def chat_item(due):
+    return {"title": "회의록 업로드", "due": due, "evidence": "내일 3시까지 회의록 드라이브에 올려주세요~"}
+
+
+def test_ambiguous_hour_follows_llm_when_it_is_one_of_the_readings():
+    task, _ = validate_item(chat_item("2026-12-07 15:00"), CHAT, NOW)
+    assert task.due == datetime(2026, 12, 7, 15, 0, tzinfo=KST)
+    task, _ = validate_item(chat_item("2026-12-07 03:00"), CHAT, NOW)
+    assert task.due == datetime(2026, 12, 7, 3, 0, tzinfo=KST)
+
+
+def test_ambiguous_hour_ignores_llm_time_that_is_not_a_reading():
+    task, _ = validate_item(chat_item("2026-12-07 16:30"), CHAT, NOW)
+    assert task.due == datetime(2026, 12, 7, 15, 0, tzinfo=KST)  # 규칙 기본값(1~6시는 오후)

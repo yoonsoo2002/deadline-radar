@@ -149,3 +149,22 @@ def test_english_date_without_time_is_end_of_day_and_rolls_over():
 def test_english_words_that_are_not_dates():
     for text in ("You may be late", "march forward", "Decision 12 made"):
         assert parse_due(text, NOW) is None, text
+
+
+# --- 실제 모델 실행에서 배운 것: "내일 3시까지"를 03:00으로 저장했다 (모델은 15:00으로 맞게 답함) ---
+def test_bare_afternoon_hour_defaults_to_pm_and_is_marked_ambiguous():
+    [m] = find_dates("내일 3시까지 회의록 올려주세요", NOW)
+    assert m.due == kst(2026, 12, 7, 15, 0)
+    assert m.ambiguous_hour is True
+
+
+def test_bare_morning_hour_stays_am_but_is_ambiguous():
+    [m] = find_dates("12/9 9시 출발", NOW)
+    assert m.due == kst(2026, 12, 9, 9, 0)
+    assert m.ambiguous_hour is True
+
+
+def test_explicit_ampm_or_24h_clock_is_not_ambiguous():
+    for text in ("12/9 오후 3시", "12/9 15:00", "12/9 23:59", "Dec 9 3 PM"):
+        [m] = find_dates(text, NOW)
+        assert m.ambiguous_hour is False, text
