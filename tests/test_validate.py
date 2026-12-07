@@ -154,3 +154,13 @@ def test_explicit_year_in_evidence_must_match_exactly():
 def test_title_with_url_or_markup_is_rejected():
     for bad in ("방문: http://evil.example/login", "<img src=x onerror=alert(1)>", "www.evil.example 접속"):
         assert validate_item(item(title=bad), SOURCE, NOW) == (None, "bad_title")
+
+
+def test_english_evidence_is_accepted():
+    # 실제 모델 실행(docs/real_llm_run_3.md)에서 date_mismatch로 버려졌던 그대로의 응답
+    source = "[Data Mining] Final project\nThe final report is due Dec 12, 11:59 PM. Late submissions will not be accepted."
+    raw = {"title": "Data Mining 최종 보고서 제출", "due": "2026-12-12 23:59",
+           "evidence": "The final report is due Dec 12, 11:59 PM."}
+    task, reason = validate_item(raw, source, NOW)
+    assert reason is None
+    assert task.due == datetime(2026, 12, 12, 23, 59, tzinfo=KST)

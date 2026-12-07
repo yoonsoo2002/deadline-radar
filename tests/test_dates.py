@@ -127,3 +127,25 @@ def test_early_january_reads_late_december_as_last_year():
 def test_feb_29_moves_to_next_leap_year():
     jan10 = datetime(2027, 1, 10, 9, 0, tzinfo=KST)
     assert parse_due("2/29 제출", jan10) == kst(2028, 2, 29)
+
+
+# --- 실제 모델 실행에서 배운 것 (docs/real_llm_run_3.md): 영어 공지의 날짜를 못 읽어 맞는 답을 버렸다 ---
+def test_english_month_day_with_pm_time():
+    assert parse_due("The final report is due Dec 12, 11:59 PM.", NOW) == kst(2026, 12, 12, 23, 59)
+
+
+def test_english_full_month_with_at_and_am():
+    assert parse_due("uploaded by December 15 at 9 AM.", NOW) == kst(2026, 12, 15, 9, 0)
+
+
+def test_english_date_with_year_and_ordinal():
+    assert parse_due("Deadline: January 5th, 2027 5:00 p.m.", NOW) == kst(2027, 1, 5, 17, 0)
+
+
+def test_english_date_without_time_is_end_of_day_and_rolls_over():
+    assert parse_due("Quiz on Jan 5", NOW) == kst(2027, 1, 5)
+
+
+def test_english_words_that_are_not_dates():
+    for text in ("You may be late", "march forward", "Decision 12 made"):
+        assert parse_due(text, NOW) is None, text
