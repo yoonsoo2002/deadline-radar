@@ -9,6 +9,7 @@ from __future__ import annotations
 import json as _json
 import os
 import subprocess
+import tempfile
 from typing import Callable
 
 from app.llm import LLMError
@@ -38,14 +39,20 @@ def claude_code_post(
             "--setting-sources", "project",      # 개인(user) 설정과 훅을 읽지 않는다
             "--disable-slash-commands",          # 개인 스킬을 끈다
             "--strict-mcp-config",               # 연결된 MCP 도구 서버를 끈다
-            "--system-prompt", system,
         ]
+        # 시스템 프롬프트는 파일로 넘긴다. Windows의 claude.cmd는 인자 속 줄바꿈 뒤를 잘라 버린다.
+        fd, prompt_path = tempfile.mkstemp(prefix="radar-system-", suffix=".txt")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(system)
+        args += ["--system-prompt-file", prompt_path]
         if model:
             args += ["--model", model]
         try:
             proc = run(args, input=user, capture_output=True, text=True, encoding="utf-8", timeout=timeout, cwd=cwd)
         except subprocess.TimeoutExpired as e:
             raise TimeoutError(f"claude -p timed out after {e.timeout}s") from e
+        finally:
+            os.remove(prompt_path)
         try:
             out = _json.loads(proc.stdout)
         except (ValueError, TypeError):
